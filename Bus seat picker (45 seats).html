@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pick your bus seat</title>
+<meta name="claude:search" content="A bus seat picker for 45 seats. Each person types a name and taps a free seat to reserve it; everyone who opens the page sees taken seats live. Looks like a top-down bus layout with a driver at the front and a five-seat back row. Also called seat booking or seat reservation.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#1c2230;--muted:#6b7385;--free:#e3f4e8;--freeb:#4caf6d;--taken:#e4e6eb;--mine:#2f6df6;--line:#d8dce4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14171d;--card:#1e222b;--ink:#eef0f5;--muted:#98a0b3;--free:#1d3326;--freeb:#4caf6d;--taken:#2c313d;--mine:#5b8cff;--line:#323847}}
+:root[data-theme="dark"]{--bg:#14171d;--card:#1e222b;--ink:#eef0f5;--muted:#98a0b3;--free:#1d3326;--freeb:#4caf6d;--taken:#2c313d;--mine:#5b8cff;--line:#323847}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;padding:16px}
+main{max-width:420px;margin:0 auto}
+h1{font-size:1.3rem;margin:0 0 4px}
+p.sub{margin:0 0 14px;color:var(--muted);font-size:.9rem}
+input{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit}
+.legend{display:flex;gap:14px;margin:12px 0;font-size:.8rem;color:var(--muted);flex-wrap:wrap}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px;border:1px solid var(--line)}
+.bus{background:var(--card);border:2px solid var(--line);border-radius:28px 28px 14px 14px;padding:14px 14px 16px}
+.front{display:flex;justify-content:space-between;align-items:center;font-size:.8rem;color:var(--muted);border-bottom:1px dashed var(--line);padding-bottom:10px;margin-bottom:12px}
+.row{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:8px}
+.seat{aspect-ratio:1;border-radius:10px;border:2px solid var(--freeb);background:var(--free);color:var(--ink);font:inherit;font-weight:600;font-size:.9rem;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px;overflow:hidden;line-height:1.1}
+.seat small{font-size:.6rem;font-weight:500;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.seat.taken{background:var(--taken);border-color:var(--line);color:var(--muted);cursor:not-allowed}
+.seat.mine{background:var(--mine);border-color:var(--mine);color:#fff;cursor:pointer}
+.aisle{visibility:hidden}
+#msg{min-height:1.4em;margin:12px 0 0;font-size:.9rem;text-align:center}
+#count{font-size:.85rem;color:var(--muted);margin-top:6px;text-align:center}
+</style>
+</head>
+<body>
+<main>
+<h1>Pick your bus seat</h1>
+<p class="sub">Type your name, then tap a free seat. Tap your own seat again to give it up.</p>
+<input id="name" placeholder="Your name" maxlength="14" autocomplete="off">
+<div class="legend"><span><i style="background:var(--free);border-color:var(--freeb)"></i>Free</span><span><i style="background:var(--taken)"></i>Taken</span><span><i style="background:var(--mine)"></i>Yours</span></div>
+<div class="bus">
+<div class="front"><span>🚌 Front</span><span>Driver</span></div>
+<div id="grid"></div>
+</div>
+<div id="msg" role="status"></div>
+<div id="count"></div>
+</main>
+<script>
+var seats = {}, myId = null, db = null, ready = false;
+var $ = function (id) { return document.getElementById(id); };
+var nameEl = $("name");
+try { nameEl.value = localStorage.getItem("busName") || ""; } catch (e) {}
+nameEl.addEventListener("input", function () { try { localStorage.setItem("busName", nameEl.value); } catch (e) {} });
+
+function say(t, bad) { var m = $("msg"); m.textContent = t; m.style.color = bad ? "#d64545" : "var(--ink)"; }
+
+function mySeat() { for (var k in seats) if (seats[k].owner === myId) return k; return null; }
+
+function render() {
+  var g = $("grid"); g.textContent = "";
+  var n = 1, taken = 0;
+  for (var r = 0; r < 12; r++) {
+    var row = document.createElement("div"); row.className = "row";
+    var cells = r < 11 ? [1, 2, 0, 3, 4] : [1, 2, 3, 4, 5];
+    cells.forEach(function (c) {
+      if (c === 0) { var a = document.createElement("div"); a.className = "aisle"; row.appendChild(a); return; }
+      var id = "s" + n, d = seats[id], b = document.createElement("button");
+      b.className = "seat"; b.type = "button";
+      var num = document.createElement("span"); num.textContent = n; b.appendChild(num);
+      if (d) {
+        taken++;
+        b.classList.add(d.owner === myId ? "mine" : "taken");
+        var s = document.createElement("small"); s.textContent = d.name || ""; b.appendChild(s);
+      }
+      b.setAttribute("aria-label", "Seat " + n + (d ? ", taken by " + d.name : ", free"));
+      b.onclick = (function (i) { return function () { pick(i); }; })(id);
+      row.appendChild(b); n++;
+    });
+    g.appendChild(row);
+  }
+  $("count").textContent = (45 - taken) + " of 45 seats free";
+}
+
+async function pick(id) {
+  if (!db) { say("Live sharing isn’t available here, so seats can’t be saved.", true); return; }
+  var d = seats[id];
+  if (d && d.owner === myId) {
+    try { await db.doc("seats/" + id).delete(); say("You gave up seat " + id.slice(1) + "."); } catch (e) { say("Could not release the seat.", true); }
+    return;
+  }
+  if (d) { say("Seat " + id.slice(1) + " is already taken.", true); return; }
+  var name = nameEl.value.trim();
+  if (!name) { say("Please type your name first.", true); nameEl.focus(); return; }
+  try {
+    var ref = db.doc("seats/" + id);
+    var lease = await ref.acquire({ holder: myId, ttlMs: 3000 });
+    if (!lease.acquired) { say("Someone is taking that seat right now.", true); return; }
+    var snap = await ref.get();
+    if (snap.exists && snap.data() && snap.data().owner) { say("Seat " + id.slice(1) + " was just taken.", true); return; }
+    var old = mySeat();
+    await ref.set({ name: name, owner: myId, at: Date.now() });
+    if (old && old !== id) { await db.doc("seats/" + old).delete(); }
+    say("Seat " + id.slice(1) + " is yours, " + name + "!");
+  } catch (e) { say("Could not save your seat. Try again.", true); }
+}
+
+render();
+
+(async function () {
+  try {
+    if (!window.claude || !claude.use) { say("Open this page from its claude.ai link to share seats.", true); return; }
+    var user = await claude.use("user");
+    if (user && user.id) { myId = await user.id(); }
+    if (!myId) {
+      try { myId = localStorage.getItem("busId"); if (!myId) { myId = "p" + Math.random().toString(36).slice(2, 10); localStorage.setItem("busId", myId); } }
+      catch (e) { myId = "p" + Math.random().toString(36).slice(2, 10); }
+    }
+    db = await claude.use("db");
+    if (!db) { say("Live sharing isn’t available for you (sign in to pick a seat).", true); return; }
+    var timer = setTimeout(function () { say("Seats can’t be reached yet. They may be out of date.", true); }, 10000);
+    db.collection("seats").onSnapshot(function (snap) {
+      clearTimeout(timer);
+      var next = {};
+      snap.docs.forEach(function (x) { next[x.id] = x.data(); });
+      seats = next; render();
+    }, function () { clearTimeout(timer); say("Could not load seats.", true); });
+  } catch (e) { say("Could not start live sharing.", true); }
+})();
+</script>
+</body>
+</html>
